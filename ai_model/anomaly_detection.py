@@ -1,34 +1,129 @@
 
 import pandas as pd
+import mysql.connector
 from sklearn.ensemble import IsolationForest
 
-# Sample access data
-data = {
-    "failed_attempts": [0, 0, 1, 0, 1, 2, 0, 8, 9, 10],
-    "access_hour": [8, 9, 10, 11, 12, 14, 15, 2, 3, 1],
-    "attempts_per_hour": [1, 2, 1, 1, 2, 1, 2, 15, 18, 20]
-}
+try:
+    # 1. Connect to database
+    connection = mysql.connector.connect(
+        host="localhost",
+        user="root",
+        password="",
+        database="graduate_credential_db"
+    )
 
-# Convert data into a DataFrame
-df = pd.DataFrame(data)
+    print("MySQL Database Connected Successfully!")
 
-# Create AI model
-model = IsolationForest(
-    contamination=0.2,
-    random_state=42
-)
+    # 2. Read verification logs
+    cursor = connection.cursor(dictionary=True)
 
-# Train the model
-model.fit(df)
+    cursor.execute("""
+        SELECT id, verification_status, ip_address, verified_at
+        FROM verification_logs
+        ORDER BY verified_at
+    """)
 
-# Predict suspicious activities
-df["prediction"] = model.predict(df)
+    logs = cursor.fetchall()
 
-# Display results
-for index, row in df.iterrows():
-    if row["prediction"] == -1:
-        print(f"Record {index + 1}: SUSPICIOUS ACTIVITY")
+    df = pd.DataFrame(logs)
+
+    print("\nTotal Verification Records:", len(df))
+
+    if len(df) < 10:
+        print("Not enough records for AI analysis.")
+
     else:
-        print(f"Record {index + 1}: NORMAL ACTIVITY")
+        # 3. Prepare data
+        df["verified_at"] = pd.to_datetime(df["verified_at"])
 
-print("\nAI Analysis Completed!")
+        df["access_hour"] = df["verified_at"].dt.hour
+
+        df["failed_attempt"] = (
+            df["verification_status"] == "FAILED"
+        ).astype(int)
+
+        df["attempts_per_ip"] = (
+            df.groupby("ip_address")["id"].transform("count")
+        )
+
+        df["failed_attempts_per_ip"] = (
+            df.groupby("ip_address")["failed_attempt"].transform("sum")
+        )
+
+        features = df[
+            [
+                "access_hour",
+                "failed_attempt",
+                "attempts_per_ip",
+                "failed_attempts_per_ip"
+            ]
+        ]
+
+        # 4. Train AI model
+        model = IsolationForest(
+            contamination=0.1,
+            random_state=42
+        )
+
+        model.fit(features)
+
+        df["prediction"] = model.predict(features)
+        df["anomaly_score"] = model.decision_function(features)
+
+        print("\n===== AI ANALYSIS RESULTS =====")
+
+        # 5. Save suspicious activities
+        for _, row in df.iterrows():
+
+            if row["prediction"] == -1:
+
+                print(f"Log ID {row['id']}: SUSPICIOUS ACTIVITY")
+
+                cursor.execute(
+                    "SELECT id FROM ai_alerts WHERE verification_log_id = %s",
+                    (int(row["id"]),)
+                )
+
+                existing_alert = cursor.fetchone()
+
+                if existing_alert is None:
+
+                    risk_level = (
+                        "HIGH" if row["failed_attempt"] == 1
+                        else "MEDIUM"
+                    )
+
+                    description = (
+                        "AI detected unusual verification activity."
+                    )
+
+                    cursor.execute("""
+                        INSERT INTO ai_alerts
+                        (verification_log_id, anomaly_score,
+                         alert_type, description, risk_level)
+                        VALUES (%s, %s, %s, %s, %s)
+                    """, (
+                        int(row["id"]),
+                        float(row["anomaly_score"]),
+                        "SUSPICIOUS_VERIFICATION",
+                        description,
+                        risk_level
+                    ))
+
+                    print("AI Alert Saved Successfully!")
+
+                else:
+                    print("Alert already exists.")
+
+            else:
+                print(f"Log ID {row['id']}: NORMAL ACTIVITY")
+
+        connection.commit()
+
+        print("\nAI Analysis Completed!")
+
+    cursor.close()
+    connection.close()
+
+except Exception as error:
+    print("Error:", error)

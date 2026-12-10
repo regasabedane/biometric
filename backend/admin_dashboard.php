@@ -57,6 +57,14 @@ $admin_name = $_SESSION["full_name"];
         .logout {
             background: #dc3545 !important;
         }
+
+        .ai-alerts {
+            background: #6f42c1 !important;
+        }
+
+        .ai-alerts:hover {
+            background: #59339d !important;
+        }
     </style>
 </head>
 
@@ -93,6 +101,10 @@ $admin_name = $_SESSION["full_name"];
 
         <a href="generate_qr.php">
             Generate QR Code
+        </a>
+
+        <a href="view_ai_alerts.php" class="ai-alerts">
+            AI Security Alerts
         </a>
 
         <a href="logout.php" class="logout">

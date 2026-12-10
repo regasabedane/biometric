@@ -6,12 +6,20 @@ $credential = null;
 $message = "";
 $status = "";
 
-if (isset($_GET['token'])) {
+$token = "";
+$credential_id = null;
 
+// Get token
+if (isset($_GET['token'])) {
     $token = trim($_GET['token']);
+}
+
+// Find credential
+if ($token !== "") {
 
     $stmt = $conn->prepare(
         "SELECT
+            credentials.id,
             credentials.credential_number,
             credentials.degree_name,
             credentials.certificate_type,
@@ -37,21 +45,57 @@ if (isset($_GET['token'])) {
     $stmt->close();
 
     if ($credential) {
+        $credential_id = (int) $credential['id'];
+
         if ($credential['status'] === "VALID") {
             $message = "AUTHENTIC CREDENTIAL";
             $status = "valid";
+            $verification_status = "SUCCESS";
         } else {
             $message = "REVOKED CREDENTIAL";
             $status = "revoked";
+            $verification_status = "FAILED";
         }
     } else {
         $message = "INVALID CREDENTIAL - NOT FOUND";
         $status = "invalid";
+        $verification_status = "FAILED";
     }
 
 } else {
     $message = "No verification token provided.";
     $status = "invalid";
+    $verification_status = "FAILED";
+}
+
+// Save verification log
+if ($token !== "") {
+
+    $verification_method = "QR_CODE";
+    $verifier_id = null;
+    $ip_address = $_SERVER['REMOTE_ADDR'] ?? null;
+
+    $log_stmt = $conn->prepare(
+        "INSERT INTO verification_logs
+        (credential_id, verifier_id, verification_method,
+         verification_status, ip_address)
+        VALUES (?, ?, ?, ?, ?)"
+    );
+
+    $log_stmt->bind_param(
+        "iisss",
+        $credential_id,
+        $verifier_id,
+        $verification_method,
+        $verification_status,
+        $ip_address
+    );
+
+    if (!$log_stmt->execute()) {
+        error_log("Verification log error: " . $log_stmt->error);
+    }
+
+    $log_stmt->close();
 }
 ?>
 
