@@ -1,5 +1,6 @@
 
 <?php
+require_once "admin_check.php";
 require_once "db_connect.php";
 
 $credential = null;
@@ -93,6 +94,10 @@ $credentials = $conn->query(
 
 <body>
 <div class="container">
+
+    <p>
+        <a href="admin_dashboard.php">Back to Dashboard</a>
+    </p>
 
     <h2>Arba Minch University</h2>
     <h3>Credential QR Code Generation</h3>
